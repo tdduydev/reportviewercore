@@ -39,18 +39,32 @@ namespace Microsoft.ReportingServices.Rendering.ImageRenderer
 
 		private bool m_beginPage;
 
-		internal static Dictionary<string, Bitmap> ImageResources;
+		private static Dictionary<string, Bitmap> s_imageResources;
 
-		static Renderer()
+		// Lazily initialised instead of built in a static constructor.
+		//
+		// `new Bitmap(...)` pulls in GDI+ at TYPE LOAD time, so on Linux (where there is no native
+		// gdiplus) every `new Renderer(...)` throws TypeInitializationException before any rendering
+		// work starts -- including for renderers that never touch GDI+ at all. Concretely, on
+		// .NET 10 / Linux this made EXCELOPENXML, WORDOPENXML, CSV and XML fail here, even though
+		// those exporters need no graphics; they all render fine once this is deferred.
+		//
+		// Deferring is safe: this dictionary is only ever read in two places (ImageWriter.cs and
+		// PDFWriter.cs) and only to fetch "InvalidImage" when an image inside the report fails to
+		// load. The five toggle/sort entries are not read anywhere in this repository.
+		internal static Dictionary<string, Bitmap> ImageResources => s_imageResources ??= CreateImageResources();
+
+		private static Dictionary<string, Bitmap> CreateImageResources()
 		{
 			var emptyImage = new Bitmap(2, 2);
-			ImageResources = new Dictionary<string, Bitmap>(10);
-			ImageResources.Add("toggleMinus", emptyImage);
-			ImageResources.Add("togglePlus", emptyImage);
-			ImageResources.Add("unsorted", emptyImage);
-			ImageResources.Add("sortAsc", emptyImage);
-			ImageResources.Add("sortDesc", emptyImage);
-			ImageResources.Add("InvalidImage", Microsoft.ReportingServices.InvalidImage.Image);
+			var res = new Dictionary<string, Bitmap>(10);
+			res.Add("toggleMinus", emptyImage);
+			res.Add("togglePlus", emptyImage);
+			res.Add("unsorted", emptyImage);
+			res.Add("sortAsc", emptyImage);
+			res.Add("sortDesc", emptyImage);
+			res.Add("InvalidImage", Microsoft.ReportingServices.InvalidImage.Image);
+			return res;
 		}
 
 		internal Renderer(bool physicalPagination)
